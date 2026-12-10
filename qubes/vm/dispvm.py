@@ -947,6 +947,12 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
         """
         Delete the disposable qube.
         """
+        if (
+            self._domain_stopped_future is not None
+            and not self._domain_stopped_future.done()
+            and asyncio.current_task() is not self._domain_stopped_future
+        ):
+            await asyncio.wait([self._domain_stopped_future])
         self._preload_cleanup()
         if not hasattr(self, "app"):
             return
@@ -956,13 +962,16 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
         await self.remove_from_disk()
         self.app.save()
 
-    async def cleanup(self) -> None:
+    async def cleanup(self, force: bool = False) -> None:
         """
         Clean up after the disposable.
 
         This stops the disposable qube and removes it from the store.
         This method modifies :file:`qubes.xml` file.
+
+        :param bool force: Deprecated; kept for API compatibility.
         """
+        # pylint: disable=unused-argument
         if self not in self.app.domains:
             return
         try:
@@ -970,9 +979,8 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
         except qubes.exc.QubesVMNotStartedError:
             if self.auto_cleanup:
                 await self._delete_domain()
-        finally:
-            if not self.auto_cleanup:
-                await self._delete_domain()
+        if not self.auto_cleanup:
+            await self._delete_domain()
 
     async def start(self, **kwargs):
         """
@@ -989,7 +997,7 @@ class DispVM(qubes.vm.qubesvm.QubesVM):
             await super().start(**kwargs)
         except:
             if self not in self.app.domains:
-                return
+                raise
             try:
                 await self.kill()
             except qubes.exc.QubesVMNotStartedError:
